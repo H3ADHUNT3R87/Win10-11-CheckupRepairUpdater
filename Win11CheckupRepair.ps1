@@ -161,7 +161,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Windows 11 Checkup &amp; Repair Suite v1.14.2"
+        Title="Windows 11 Checkup &amp; Repair Suite v1.14.3"
         Width="1240" Height="800"
         MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -1250,7 +1250,7 @@ $xamlString = @'
                                                 <CheckBox x:Name="ChkGhAutoCheck" Content="Bei Start &amp; vor dem Checkup automatisch prüfen" IsChecked="True" Margin="0,0,16,0"/>
                                                 <CheckBox x:Name="ChkGhAutoInstall" Content="Gefundene Updates ohne Rückfrage installieren" Margin="0,0,0,0"/>
                                             </StackPanel>
-                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.2 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.3 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -1264,7 +1264,7 @@ $xamlString = @'
         <!-- FOOTER -->
         <Grid Grid.Row="3" Margin="2,10,2,0">
             <TextBlock x:Name="TxtFooter" Text="Windows 11 Checkup &amp; Repair Suite • Berichte werden im Unterordner 'Reports' gespeichert." FontSize="11.5" Foreground="#64748B"/>
-            <TextBlock Text="v1.14.2 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
+            <TextBlock Text="v1.14.3 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
         </Grid>
     </Grid>
 </Window>
@@ -2004,7 +2004,7 @@ $ui.BtnDiscordTest.Add_Click({
         return
     }
     try {
-        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.2 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
+        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.3 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
         [System.Windows.MessageBox]::Show("Test-Nachricht erfolgreich an Discord gesendet!", "Erfolg", "OK", "Information") | Out-Null
     } catch {
         [System.Windows.MessageBox]::Show("Discord-Test fehlgeschlagen: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
@@ -3389,7 +3389,7 @@ $ui.MainTabs.Add_SelectionChanged({
 # ==============================================================================
 # v1.14.0: GITHUB AUTO-UPDATE (GUI-Logik & config\update.json)
 # ==============================================================================
-$script:SuiteVersion = "1.14.2"
+$script:SuiteVersion = "1.14.3"
 $script:updatePrefsPath = Join-Path $ScriptDir "config\update.json"
 $script:lastGhCheck = $null
 
@@ -3416,7 +3416,7 @@ function Save-UpdatePrefs {
 }
 
 function Invoke-GitHubCheckUI {
-    param([switch]$PromptIfAvailable, [switch]$AllowAutoInstall)
+    param([switch]$PromptIfAvailable, [switch]$AllowAutoInstall, [switch]$NotifyInTrayOnly)
     $repo = ($ui.TxtGhRepo.Text + "").Trim()
     if (-not $repo) { $repo = "H3ADHUNT3R87/Win10-11-CheckupRepairUpdater" }
     $ui.TxtGhStatus.Text = "Prüfe GitHub ($repo)..."
@@ -3432,6 +3432,19 @@ function Invoke-GitHubCheckUI {
                 $inst = Invoke-GitHubSelfUpdate -DownloadUrl $res.DownloadUrl -AssetName $res.AssetName -InstallDir $ScriptDir -AutoMode
                 $ui.TxtGhStatus.Text = [string]$inst.Message
                 return $inst.Ok
+            }
+            if ($NotifyInTrayOnly) {
+                try {
+                    if ($script:trayIcon) {
+                        $script:trayIcon.ShowBalloonTip(
+                            8000,
+                            "Update verfügbar (v$($res.LatestVersion))",
+                            "Eine neue Version liegt auf GitHub bereit (aktuell: v$($script:SuiteVersion)). Klicke auf das Tray-Symbol, um sie zu installieren.",
+                            [System.Windows.Forms.ToolTipIcon]::Info
+                        )
+                    }
+                } catch { }
+                return $false
             }
             if ($PromptIfAvailable) {
                 $ans = [System.Windows.MessageBox]::Show(
@@ -3482,10 +3495,21 @@ $ui.ChkGhAutoInstall.Add_Click({ Save-UpdatePrefs })
 $ui.TxtGhRepo.Add_LostFocus({ Save-UpdatePrefs })
 
 Load-UpdatePrefs
-if ($ui.ChkGhAutoCheck.IsChecked -eq $true -and -not $StartMinimized) {
-    [void]$window.Dispatcher.BeginInvoke([Action]{
-        try { [void](Invoke-GitHubCheckUI -PromptIfAvailable -AllowAutoInstall) } catch { }
-    }, [System.Windows.Threading.DispatcherPriority]::Background)
+if ($ui.ChkGhAutoCheck.IsChecked -eq $true) {
+    if ($StartMinimized) {
+        # Beim PC-Start (Tray) 20 s warten, bis WLAN/LAN bereit ist, dann lautlos prüfen (v1.14.3)
+        $script:ghBootTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:ghBootTimer.Interval = [TimeSpan]::FromSeconds(20)
+        $script:ghBootTimer.Add_Tick({
+            try { $script:ghBootTimer.Stop() } catch { }
+            try { [void](Invoke-GitHubCheckUI -AllowAutoInstall -NotifyInTrayOnly) } catch { }
+        })
+        $script:ghBootTimer.Start()
+    } else {
+        [void]$window.Dispatcher.BeginInvoke([Action]{
+            try { [void](Invoke-GitHubCheckUI -PromptIfAvailable -AllowAutoInstall) } catch { }
+        }, [System.Windows.Threading.DispatcherPriority]::Background)
+    }
 }
 
 # Initialize Automatik status on startup

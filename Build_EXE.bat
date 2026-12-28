@@ -16,7 +16,7 @@ set "OUT_UNINST_EXE=%ROOT_DIR%Uninstall.exe"
 set "OUT_SETUP_EXE=%ROOT_DIR%Win11CheckupRepair_Setup.exe"
 
 echo ============================================================
-echo   Windows 11 Checkup and Repair Suite v1.14.2 - EXE-Builder
+echo   Windows 11 Checkup and Repair Suite v1.14.3 - EXE-Builder
 echo ============================================================
 echo.
 

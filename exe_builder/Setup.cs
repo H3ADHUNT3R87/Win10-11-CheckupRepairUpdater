@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Win11 Checkup & Repair — Setup & Updater")]
 [assembly: AssemblyDescription("Installiert oder aktualisiert die Windows 11 Checkup & Repair Suite direkt von GitHub")]
 [assembly: AssemblyProduct("Windows 11 Checkup & Repair Suite")]
-[assembly: AssemblyVersion("1.14.2.0")]
-[assembly: AssemblyFileVersion("1.14.2.0")]
+[assembly: AssemblyVersion("1.14.3.0")]
+[assembly: AssemblyFileVersion("1.14.3.0")]
 
 namespace Win11CheckupSetup
 {

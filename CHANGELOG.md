@@ -1,5 +1,12 @@
 # Changelog — Windows 11 Checkup & Repair Suite
 
+## v1.14.3 (23.12.2026)
+- **NEU — Automatische GitHub-Update-Prüfung auch beim PC-Start (Autostart im Tray / `-StartMinimized`):**
+  - 20 Sekunden nach dem stillen Login-Start *(damit WLAN/LAN bereit sind)* prüft die Suite im Hintergrund auf neue GitHub-Releases.
+  - **Mit „Gefundene Updates ohne Rückfrage installieren“ AN:** lädt & installiert still via `Updater.exe -Auto` und startet danach direkt wieder minimiert im Tray.
+  - **Mit „ohne Rückfrage installieren“ AUS:** zeigt nur eine dezente **Tray-Benachrichtigung** (*„Update vX.Y.Z verfügbar“*), ohne ein Popup-Fenster über Spielen/Programmen aufzureißen.
+  - Offline/Fehler beim Booten werden still ignoriert.
+
 ## v1.14.2 (23.12.2026)
 - **NEU — Direkt ladbare Windows-Setup-/Update-EXE (`Win11CheckupRepair_Setup.exe`):**
   - Cross-kompiliert mit **Go 1.24** (`go-setup\main.go` → natives 64-Bit-Windows-GUI-Programm ohne externe Abhängigkeiten) und **direkt als Download auf GitHub Releases** verfügbar — zusätzlich liegt `exe_builder\Setup.cs` für lokalen C#-Build per `Build_EXE.bat` bei.
