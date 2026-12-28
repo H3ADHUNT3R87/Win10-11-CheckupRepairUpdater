@@ -1,4 +1,4 @@
-# Windows 11 Checkup & Repair Suite (v1.14.1)
+# Windows 11 Checkup & Repair Suite (v1.14.2)
 
 Ein vollständiges, **abhängigkeitsfreies Wartungs- und Reparaturprogramm für Windows 11** (native PowerShell + moderne Dark-Mode-WPF-Oberfläche). Es nutzt ausschließlich Windows-Bordmittel — keine Installation fremder Programme oder DLLs nötig.
 
@@ -6,11 +6,17 @@ Ein vollständiges, **abhängigkeitsfreies Wartungs- und Reparaturprogramm für 
 
 ## Download (immer die neueste Version)
 
+### [Win11CheckupRepair_Setup.exe herunterladen & starten](https://github.com/H3ADHUNT3R87/Win10-11-CheckupRepairUpdater/releases/latest/download/Win11CheckupRepair_Setup.exe)
+
 - **[ZIP direkt laden (`Win11-CheckupRepair_latest.zip`)](https://github.com/H3ADHUNT3R87/Win10-11-CheckupRepairUpdater/releases/latest/download/Win11-CheckupRepair_latest.zip)**
 - **[Alle Releases & Änderungsnotizen](https://github.com/H3ADHUNT3R87/Win10-11-CheckupRepairUpdater/releases)**
 
+> **Was macht `Win11CheckupRepair_Setup.exe`?**  
+> Erkennt automatisch vorhandene Installationen *(sonst Ordner-Auswahl)*, lädt immer die neueste GitHub-Release, schließt ein laufendes Programm kurz sauber, spielt das Update inkl. Backup ein *(behält `config\` & `Reports\`)*, baut **`Win11CheckupRepair.exe`, `Updater.exe` & `Uninstall.exe`** lokal frisch und startet das Programm **exakt im vorherigen Zustand** *(offenes Fenster oder minimiert im Tray)* wieder!  
+> *(Bei der Windows-SmartScreen-Meldung: „Weitere Informationen“ → „Trotzdem ausführen“.)*
+
 > **Selbst-Update (ab `v1.14.0`):** Die Suite prüft beim Start & vor dem Checkup automatisch auf neue Releases unter `H3ADHUNT3R87/Win10-11-CheckupRepairUpdater` und aktualisiert sich über `Updater.exe -Auto` automatisch inkl. Backup & Neustart.  
-> **Hinweis:** Nach dem Entpacken einmal **`Build_EXE.bat`** ausführen, um `Win11CheckupRepair.exe`, `Updater.exe` und `Uninstall.exe` lokal zu erzeugen.
+> **Quelle des Setups:** `go-setup/main.go` *(cross-kompiliert mit Go für Windows 64-Bit)* und `exe_builder/Setup.cs` *(alternativ lokal per `Build_EXE.bat`)*.
 
 ---
 

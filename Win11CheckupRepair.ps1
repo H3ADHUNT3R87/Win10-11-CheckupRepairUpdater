@@ -161,7 +161,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Windows 11 Checkup &amp; Repair Suite v1.14.1"
+        Title="Windows 11 Checkup &amp; Repair Suite v1.14.2"
         Width="1240" Height="800"
         MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -1250,7 +1250,7 @@ $xamlString = @'
                                                 <CheckBox x:Name="ChkGhAutoCheck" Content="Bei Start &amp; vor dem Checkup automatisch prüfen" IsChecked="True" Margin="0,0,16,0"/>
                                                 <CheckBox x:Name="ChkGhAutoInstall" Content="Gefundene Updates ohne Rückfrage installieren" Margin="0,0,0,0"/>
                                             </StackPanel>
-                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.1 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.2 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -1264,7 +1264,7 @@ $xamlString = @'
         <!-- FOOTER -->
         <Grid Grid.Row="3" Margin="2,10,2,0">
             <TextBlock x:Name="TxtFooter" Text="Windows 11 Checkup &amp; Repair Suite • Berichte werden im Unterordner 'Reports' gespeichert." FontSize="11.5" Foreground="#64748B"/>
-            <TextBlock Text="v1.14.1 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
+            <TextBlock Text="v1.14.2 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
         </Grid>
     </Grid>
 </Window>
@@ -2004,7 +2004,7 @@ $ui.BtnDiscordTest.Add_Click({
         return
     }
     try {
-        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.1 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
+        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.2 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
         [System.Windows.MessageBox]::Show("Test-Nachricht erfolgreich an Discord gesendet!", "Erfolg", "OK", "Information") | Out-Null
     } catch {
         [System.Windows.MessageBox]::Show("Discord-Test fehlgeschlagen: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
@@ -3389,7 +3389,7 @@ $ui.MainTabs.Add_SelectionChanged({
 # ==============================================================================
 # v1.14.0: GITHUB AUTO-UPDATE (GUI-Logik & config\update.json)
 # ==============================================================================
-$script:SuiteVersion = "1.14.1"
+$script:SuiteVersion = "1.14.2"
 $script:updatePrefsPath = Join-Path $ScriptDir "config\update.json"
 $script:lastGhCheck = $null
 

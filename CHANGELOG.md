@@ -1,5 +1,13 @@
 # Changelog — Windows 11 Checkup & Repair Suite
 
+## v1.14.2 (23.12.2026)
+- **NEU — Direkt ladbare Windows-Setup-/Update-EXE (`Win11CheckupRepair_Setup.exe`):**
+  - Cross-kompiliert mit **Go 1.24** (`go-setup\main.go` → natives 64-Bit-Windows-GUI-Programm ohne externe Abhängigkeiten) und **direkt als Download auf GitHub Releases** verfügbar — zusätzlich liegt `exe_builder\Setup.cs` für lokalen C#-Build per `Build_EXE.bat` bei.
+  - **Automatische Ordner-Erkennung** (eigener Ordner, laufende Instanz, Aufgaben `Win11CheckupRepair_TrayStart` / `Win11CheckupRepair_Auto`, Desktop-Verknüpfung & Standard-Ordner); falls nichts gefunden wird, öffnet sich ein Ordner-Auswahldialog.
+  - **Lädt die neueste Release-ZIP direkt von GitHub** (`H3ADHUNT3R87/Win10-11-CheckupRepairUpdater`, TLS 1.2/1.3; offline auch lokale ZIP daneben).
+  - **Zustandserhaltender Neustart:** erkennt, ob das Programm gerade **als Fenster offen**, **minimiert im System-Tray** oder **geschlossen** ist → schließt es kurz sauber → spielt das Update inkl. Backup (`_update_backup\`) ein, **behält `config\` & `Reports\`** → kompiliert **`Win11CheckupRepair.exe`, `Updater.exe` & `Uninstall.exe` komplett frisch** → startet es exakt im vorherigen Zustand wieder!
+  - Optional: Desktop-Verknüpfung & Tray-Autostart direkt bei Neuinstallation einrichtbar.
+
 ## v1.14.1 (23.12.2026)
 - **Verbessert — Neustart nach Update immer minimiert im System-Tray:**
   - `Updater.exe` startet `Win11CheckupRepair.exe` nach erfolgreichem Update automatisch mit `-StartMinimized`, sodass die Suite direkt lautlos minimiert im Infobereich (Tray) weiterläuft.

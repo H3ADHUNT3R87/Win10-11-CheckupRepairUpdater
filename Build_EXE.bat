@@ -7,14 +7,16 @@ set "BUILD_DIR=%ROOT_DIR%exe_builder"
 set "CS_FILE=%BUILD_DIR%\Launcher.cs"
 set "UPD_CS_FILE=%BUILD_DIR%\Updater.cs"
 set "UNINST_CS_FILE=%BUILD_DIR%\Uninstaller.cs"
+set "SETUP_CS_FILE=%BUILD_DIR%\Setup.cs"
 set "ICO_FILE=%BUILD_DIR%\app.ico"
 set "MAN_FILE=%BUILD_DIR%\app.manifest"
 set "OUT_EXE=%ROOT_DIR%Win11CheckupRepair.exe"
 set "OUT_UPD_EXE=%ROOT_DIR%Updater.exe"
 set "OUT_UNINST_EXE=%ROOT_DIR%Uninstall.exe"
+set "OUT_SETUP_EXE=%ROOT_DIR%Win11CheckupRepair_Setup.exe"
 
 echo ============================================================
-echo   Windows 11 Checkup and Repair Suite v1.14.1 - EXE-Builder
+echo   Windows 11 Checkup and Repair Suite v1.14.2 - EXE-Builder
 echo ============================================================
 echo.
 
@@ -91,6 +93,30 @@ echo [INFO] exe_builder\Uninstaller.cs nicht gefunden - Uninstall.exe uebersprun
 
 :AFTER_UNINST
 echo.
+if not exist "%SETUP_CS_FILE%" goto NO_SETUP_SRC
+
+echo Erstelle: "%OUT_SETUP_EXE%"
+set "REF_ZIP1=%CSC_DIR%\System.IO.Compression.FileSystem.dll"
+set "REF_ZIP2=%CSC_DIR%\System.IO.Compression.dll"
+if not exist "%REF_ZIP1%" (
+    echo [WARN] System.IO.Compression.FileSystem.dll nicht gefunden - Setup uebersprungen.
+    goto AFTER_SETUP
+)
+
+"%CSC_EXE%" /nologo /target:winexe /optimize+ /codepage:65001 /out:"%OUT_SETUP_EXE%" /win32icon:"%ICO_FILE%" /win32manifest:"%MAN_FILE%" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.dll /r:"%REF_ZIP1%" /r:"%REF_ZIP2%" "%SETUP_CS_FILE%"
+if not errorlevel 1 goto SETUP_OK
+echo [WARN] Win11CheckupRepair_Setup.exe konnte nicht erstellt werden. Fehlercode: %errorlevel%
+goto AFTER_SETUP
+
+:SETUP_OK
+echo [OK] Win11CheckupRepair_Setup.exe wurde erfolgreich erstellt!
+goto AFTER_SETUP
+
+:NO_SETUP_SRC
+echo [INFO] exe_builder\Setup.cs nicht gefunden - Setup-EXE uebersprungen.
+
+:AFTER_SETUP
+echo.
 choice /C JN /N /M "Desktop-Verknuepfung jetzt erstellen? (J/N): "
 if errorlevel 2 goto DONE
 
@@ -98,8 +124,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ws=New-Object -ComO
 
 :DONE
 echo.
-echo Hinweis: Alle drei .exe-Dateien muessen im Ordner Win11-CheckupRepair bleiben.
-echo          Auf den Desktop nur die Verknuepfung legen!
+echo Hinweis: Win11CheckupRepair.exe, Updater.exe und Uninstall.exe muessen im Ordner bleiben.
+echo          Win11CheckupRepair_Setup.exe kann einzeln weitergegeben / auf GitHub hochgeladen werden!
 echo.
 pause
 exit /b 0
