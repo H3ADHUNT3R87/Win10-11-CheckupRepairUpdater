@@ -1,0 +1,16 @@
+# Persoenliche/lokale Dateien niemals auf GitHub hochladen!
+config/
+Reports/
+_update_backup/
+
+# Lokal gebaute EXE-Dateien (entstehen per Build_EXE.bat)
+Win11CheckupRepair.exe
+Updater.exe
+Uninstall.exe
+
+# Lokale Archive, Verknuepfungen & Logs
+*.zip
+*.lnk
+*.log
+Thumbs.db
+desktop.ini
