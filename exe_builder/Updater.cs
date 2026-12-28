@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Installiert automatisch die neueste Win11-CheckupRepair ZIP-Datei im Hauptordner.")]
 [assembly: AssemblyCompany("Win11 Checkup & Repair Suite")]
 [assembly: AssemblyProduct("Win11 Checkup & Repair Updater")]
-[assembly: AssemblyVersion("1.14.0.0")]
-[assembly: AssemblyFileVersion("1.14.0.0")]
+[assembly: AssemblyVersion("1.14.1.0")]
+[assembly: AssemblyFileVersion("1.14.1.0")]
 
 namespace Win11CheckupRepairUpdater
 {
@@ -57,7 +57,7 @@ namespace Win11CheckupRepairUpdater
                     {
                         MessageBox.Show(
                             "Keine Update-ZIP im Hauptordner gefunden!\n\n" +
-                            "Bitte lege die neue Datei (z. B. Win11-CheckupRepair_v1.14.0.zip)\n" +
+                            "Bitte lege die neue Datei (z. B. Win11-CheckupRepair_v1.14.1.zip)\n" +
                             "direkt in diesen Ordner:\n" + baseDir,
                             caption,
                             MessageBoxButtons.OK,
@@ -80,7 +80,7 @@ namespace Win11CheckupRepairUpdater
                         "• Falls Win11CheckupRepair läuft (auch im Tray), wird es automatisch geschlossen\n" +
                         "• config\\ & Reports\\ bleiben komplett erhalten\n" +
                         "• Backup der alten Dateien in _update_backup\\\n" +
-                        "• Nach dem Update startet Win11CheckupRepair.exe automatisch neu",
+                        "• Nach dem Update startet Win11CheckupRepair.exe automatisch minimiert im Tray neu",
                         caption,
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Question
@@ -225,7 +225,7 @@ namespace Win11CheckupRepairUpdater
                         "• Backup: " + (backupCreated ? backupDir : "keines nötig") + "\n" +
                         "• EXEs: " + rebuildNote + "\n\n" +
                         "Update-ZIP (" + zipName + ") jetzt entfernen?\n" +
-                        "(Danach wird Win11CheckupRepair.exe automatisch neu gestartet.)",
+                        "(Danach wird Win11CheckupRepair.exe automatisch minimiert im Tray neu gestartet.)",
                         caption,
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Information
@@ -236,11 +236,12 @@ namespace Win11CheckupRepairUpdater
                     }
                 }
 
-                // 7. Nach erfolgreichem Update automatisch neu starten!
+                // 7. Nach erfolgreichem Update automatisch minimiert im Tray neu starten!
                 if (File.Exists(targetExe))
                 {
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = targetExe;
+                    psi.Arguments = "-StartMinimized";
                     psi.WorkingDirectory = baseDir;
                     psi.UseShellExecute = true;
                     Process.Start(psi);

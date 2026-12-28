@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Windows 11 Checkup & Repair Suite")]
 [assembly: AssemblyDescription("Starter für die Windows 11 Checkup & Repair Suite")]
 [assembly: AssemblyProduct("Windows 11 Checkup & Repair Suite")]
-[assembly: AssemblyVersion("1.14.0.0")]
-[assembly: AssemblyFileVersion("1.14.0.0")]
+[assembly: AssemblyVersion("1.14.1.0")]
+[assembly: AssemblyFileVersion("1.14.1.0")]
 
 namespace Win11CheckupRepair
 {

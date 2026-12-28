@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Entfernt die Windows 11 Checkup & Repair Suite sauber vom PC.")]
 [assembly: AssemblyCompany("Win11 Checkup & Repair Suite")]
 [assembly: AssemblyProduct("Win11 Checkup & Repair Uninstaller")]
-[assembly: AssemblyVersion("1.14.0.0")]
-[assembly: AssemblyFileVersion("1.14.0.0")]
+[assembly: AssemblyVersion("1.14.1.0")]
+[assembly: AssemblyFileVersion("1.14.1.0")]
 
 namespace Win11CheckupRepairUninstaller
 {

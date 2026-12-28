@@ -1,5 +1,10 @@
 # Changelog — Windows 11 Checkup & Repair Suite
 
+## v1.14.1 (23.12.2026)
+- **Verbessert — Neustart nach Update immer minimiert im System-Tray:**
+  - `Updater.exe` startet `Win11CheckupRepair.exe` nach erfolgreichem Update automatisch mit `-StartMinimized`, sodass die Suite direkt lautlos minimiert im Infobereich (Tray) weiterläuft.
+  - Hinweistexte in `Updater.exe` entsprechend aktualisiert.
+
 ## v1.14.0 (23.12.2026)
 - **NEU — GitHub Auto-Update (`H3ADHUNT3R87/Win10-11-CheckupRepairUpdater`):**
   - Neuer Bereich **`GITHUB AUTO-UPDATE`** im Tab **`Automatik & Ausnahmen`** mit:

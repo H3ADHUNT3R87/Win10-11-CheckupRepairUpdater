@@ -14,7 +14,7 @@ set "OUT_UPD_EXE=%ROOT_DIR%Updater.exe"
 set "OUT_UNINST_EXE=%ROOT_DIR%Uninstall.exe"
 
 echo ============================================================
-echo   Windows 11 Checkup and Repair Suite v1.14.0 - EXE-Builder
+echo   Windows 11 Checkup and Repair Suite v1.14.1 - EXE-Builder
 echo ============================================================
 echo.
 

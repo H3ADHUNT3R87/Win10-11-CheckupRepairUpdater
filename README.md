@@ -1,4 +1,4 @@
-# Windows 11 Checkup & Repair Suite (v1.14.0)
+# Windows 11 Checkup & Repair Suite (v1.14.1)
 
 Ein vollständiges, **abhängigkeitsfreies Wartungs- und Reparaturprogramm für Windows 11** (native PowerShell + moderne Dark-Mode-WPF-Oberfläche). Es nutzt ausschließlich Windows-Bordmittel — keine Installation fremder Programme oder DLLs nötig.
 

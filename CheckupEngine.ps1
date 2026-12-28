@@ -3119,7 +3119,7 @@ function Export-CheckupReport {
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>Windows 11 Checkup &amp; Repair v1.14.0 &mdash; Bericht</h1>
+      <h1>Windows 11 Checkup &amp; Repair v1.14.1 &mdash; Bericht</h1>
       <p>Computer: $(Esc $SystemInfo.ComputerName) &bull; Modus: $(Esc $modeText) &bull; Dauer: $(Esc $durText)</p>
     </div>
     <div style="text-align:right;font-size:13px;color:#94a3b8;">
@@ -4967,7 +4967,7 @@ function ConvertTo-CleanVersion {
 function Test-GitHubUpdate {
     param(
         [string]$Repo = "H3ADHUNT3R87/Win10-11-CheckupRepairUpdater",
-        [string]$CurrentVersion = "1.14.0",
+        [string]$CurrentVersion = "1.14.1",
         [int]$TimeoutSeconds = 8
     )
     $r = ($Repo + "").Trim().Trim('/')
