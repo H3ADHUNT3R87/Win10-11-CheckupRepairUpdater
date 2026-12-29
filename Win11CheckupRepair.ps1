@@ -76,7 +76,7 @@ if (-not (Test-Path -LiteralPath $EnginePath)) {
 # CLI MODE
 # ==============================================================================
 if ($Cli) {
-    $selectedModules = @("RestorePoint", "ServicesNet", "DiskHealth", "SystemFiles", "Drivers", "HardwareGaming", "Cleanup", "WindowsUpdate", "Programs", "Security", "EventLog")
+    $selectedModules = @("RestorePoint", "ServicesNet", "DiskHealth", "DiskOptimize", "SystemFiles", "Drivers", "HardwareGaming", "Cleanup", "RegistryHygiene", "WindowsUpdate", "Programs", "Security", "EventLog")
     $runMode = $Mode
     $doResetWu = [bool]$ResetUpdateCache
     $doIncludeUnknown = [bool]$IncludeUnknown
@@ -161,7 +161,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $xamlString = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Windows 11 Checkup &amp; Repair Suite v1.14.3"
+        Title="Windows 11 Checkup &amp; Repair Suite v1.14.4"
         Width="1240" Height="800"
         MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -549,6 +549,12 @@ $xamlString = @'
                             </Border>
                             <Border Background="#131B24" CornerRadius="7" Padding="9,7" Margin="0,0,0,5">
                                 <StackPanel>
+                                    <CheckBox x:Name="ChkDiskOptimize" Content="Defragmentierung &amp; TRIM" IsChecked="True" FontWeight="SemiBold"/>
+                                    <TextBlock Text="HDD-Fragmentierung analysieren, SSD-TRIM prüfen" FontSize="11" Foreground="#64748B" Margin="21,1,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#131B24" CornerRadius="7" Padding="9,7" Margin="0,0,0,5">
+                                <StackPanel>
                                     <CheckBox x:Name="ChkSystemFiles" Content="Systemdateien (DISM &amp; SFC)" IsChecked="True" FontWeight="SemiBold"/>
                                     <TextBlock Text="Smart-Modus: repariert nur bei Bedarf" FontSize="11" Foreground="#64748B" Margin="21,1,0,0"/>
                                 </StackPanel>
@@ -569,6 +575,12 @@ $xamlString = @'
                                 <StackPanel>
                                     <CheckBox x:Name="ChkCleanup" Content="Temp-Dateien bereinigen" IsChecked="True" FontWeight="SemiBold"/>
                                     <TextBlock Text="Nur sichere Temp-Dateien (&gt;24 Std. alt)" FontSize="11" Foreground="#64748B" Margin="21,1,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#131B24" CornerRadius="7" Padding="9,7" Margin="0,0,0,5">
+                                <StackPanel>
+                                    <CheckBox x:Name="ChkRegistryHygiene" Content="Registry-Reste prüfen" IsChecked="True" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Tote Autostart- &amp; Uninstall-Einträge (Backup vor Löschung)" FontSize="11" Foreground="#64748B" Margin="21,1,0,0"/>
                                 </StackPanel>
                             </Border>
                             <Border Background="#131B24" CornerRadius="7" Padding="9,7" Margin="0,0,0,5">
@@ -1250,7 +1262,7 @@ $xamlString = @'
                                                 <CheckBox x:Name="ChkGhAutoCheck" Content="Bei Start &amp; vor dem Checkup automatisch prüfen" IsChecked="True" Margin="0,0,16,0"/>
                                                 <CheckBox x:Name="ChkGhAutoInstall" Content="Gefundene Updates ohne Rückfrage installieren" Margin="0,0,0,0"/>
                                             </StackPanel>
-                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.3 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtGhStatus" Text="Installierte Version: v1.14.4 — Bereit." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -1264,7 +1276,7 @@ $xamlString = @'
         <!-- FOOTER -->
         <Grid Grid.Row="3" Margin="2,10,2,0">
             <TextBlock x:Name="TxtFooter" Text="Windows 11 Checkup &amp; Repair Suite • Berichte werden im Unterordner 'Reports' gespeichert." FontSize="11.5" Foreground="#64748B"/>
-            <TextBlock Text="v1.14.3 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
+            <TextBlock Text="v1.14.4 • PowerShell / WPF • Keine externen Abhängigkeiten" FontSize="11.5" Foreground="#475569" HorizontalAlignment="Right"/>
         </Grid>
     </Grid>
 </Window>
@@ -1354,6 +1366,7 @@ $ctrlNames = @(
     "BtnSelAll", "BtnSelDefault", "BtnSelNone",
     "ChkRestorePoint", "ChkServicesNet", "ChkDiskHealth", "ChkSystemFiles",
     "ChkDrivers", "ChkHardwareGaming", "ChkCleanup", "ChkWindowsUpdate", "ChkPrograms",
+    "ChkDiskOptimize", "ChkRegistryHygiene",
     "ChkSecurity", "ChkEventLog",
     "ChkForceSystemRepair", "ChkDisableLanPowerSave", "ChkDisableUsbPowerSave", "ChkExtendedCleanup", "ChkResetWuCache", "ChkIncludeUnknown", "ChkOpenReport",
     "BtnStart", "BtnCancel", "BtnOpenReports",
@@ -1398,6 +1411,8 @@ $moduleCheckboxes = @{
     "Programs"      = $ui.ChkPrograms
     "Security"      = $ui.ChkSecurity
     "EventLog"      = $ui.ChkEventLog
+    "DiskOptimize"    = $ui.ChkDiskOptimize
+    "RegistryHygiene" = $ui.ChkRegistryHygiene
 }
 
 # Populate System Overview
@@ -1520,12 +1535,12 @@ $ui.CmbFindFilter.Add_SelectionChanged({ Refresh-FindingsView })
 # 1-Klick-Profile (v1.4.0)
 $ui.BtnProfileQuick.Add_Click({
     $ui.RbModeCheck.IsChecked = $true
-    $quick = @("ServicesNet", "DiskHealth", "Drivers", "Security", "EventLog")
+    $quick = @("ServicesNet", "DiskHealth", "DiskOptimize", "Drivers", "Security", "EventLog")
     foreach ($k in $moduleCheckboxes.Keys) { $moduleCheckboxes[$k].IsChecked = ($quick -contains $k) }
     $ui.ChkForceSystemRepair.IsChecked = $false
     $ui.ChkResetWuCache.IsChecked = $false
     $ui.ChkIncludeUnknown.IsChecked = $false
-    $ui.TxtStep.Text = "Profil geladen: Schnellcheck (Diagnose, 5 Kernmodule)"
+    $ui.TxtStep.Text = "Profil geladen: Schnellcheck (Diagnose, 6 Kernmodule)"
 })
 $ui.BtnProfileFull.Add_Click({
     $ui.RbModeRepair.IsChecked = $true
@@ -1533,11 +1548,11 @@ $ui.BtnProfileFull.Add_Click({
     $ui.ChkForceSystemRepair.IsChecked = $false
     $ui.ChkResetWuCache.IsChecked = $false
     $ui.ChkIncludeUnknown.IsChecked = $false
-    $ui.TxtStep.Text = "Profil geladen: Voll-Wartung (Smart-Modus aktiv, alle 11 Module)"
+    $ui.TxtStep.Text = "Profil geladen: Voll-Wartung (Smart-Modus aktiv, alle 13 Module)"
 })
 $ui.BtnProfileGaming.Add_Click({
     $ui.RbModeRepair.IsChecked = $true
-    $gaming = @("RestorePoint", "ServicesNet", "DiskHealth", "Drivers", "HardwareGaming", "Cleanup", "WindowsUpdate", "Programs", "EventLog")
+    $gaming = @("RestorePoint", "ServicesNet", "DiskHealth", "DiskOptimize", "Drivers", "HardwareGaming", "Cleanup", "WindowsUpdate", "Programs", "EventLog")
     foreach ($k in $moduleCheckboxes.Keys) { $moduleCheckboxes[$k].IsChecked = ($gaming -contains $k) }
     $ui.ChkForceSystemRepair.IsChecked = $false
     $ui.ChkResetWuCache.IsChecked = $false
@@ -2004,7 +2019,7 @@ $ui.BtnDiscordTest.Add_Click({
         return
     }
     try {
-        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.3 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
+        Send-DiscordNotification -WebhookUrl $url -Message "**Test erfolgreich!** Win11 Checkup & Repair v1.14.4 ($env:COMPUTERNAME) ist mit diesem Discord-Kanal verbunden."
         [System.Windows.MessageBox]::Show("Test-Nachricht erfolgreich an Discord gesendet!", "Erfolg", "OK", "Information") | Out-Null
     } catch {
         [System.Windows.MessageBox]::Show("Discord-Test fehlgeschlagen: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
@@ -3389,7 +3404,7 @@ $ui.MainTabs.Add_SelectionChanged({
 # ==============================================================================
 # v1.14.0: GITHUB AUTO-UPDATE (GUI-Logik & config\update.json)
 # ==============================================================================
-$script:SuiteVersion = "1.14.3"
+$script:SuiteVersion = "1.14.4"
 $script:updatePrefsPath = Join-Path $ScriptDir "config\update.json"
 $script:lastGhCheck = $null
 

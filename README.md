@@ -1,4 +1,4 @@
-# Windows 11 Checkup & Repair Suite (v1.14.3)
+# Windows 11 Checkup & Repair Suite (v1.14.4)
 
 Ein vollständiges, **abhängigkeitsfreies Wartungs- und Reparaturprogramm für Windows 11** (native PowerShell + moderne Dark-Mode-WPF-Oberfläche). Es nutzt ausschließlich Windows-Bordmittel — keine Installation fremder Programme oder DLLs nötig.
 
@@ -42,27 +42,36 @@ Ein vollständiges, **abhängigkeitsfreies Wartungs- und Reparaturprogramm für 
    Prüft 10 kritische Windows-Dienste (`EventLog`, `Winmgmt`, `Schedule`, `Dnscache`, `Dhcp`, `mpssvc`, `cryptsvc`, `bits`, `wuauserv`, `msiserver`), startet gestoppte Kerndienste, setzt fälschlich deaktivierte Update-Dienste zurück auf *Manuell*, leert im Reparaturmodus den DNS-Cache und testet die Namensauflösung.
 3. **Datenträger & SMART-Status**  
    Liest den Gesundheitszustand physischer SSDs/HDDs (`Get-PhysicalDisk` inkl. Temperatur, Verschleiß, Lesefehlern sofern verfügbar), prüft freien Speicherplatz auf allen festen Laufwerken und führt einen sicheren Online-NTFS-Scan (`Repair-Volume -Scan` bzw. `-SpotFix`) durch.
-4. **Systemdateien (DISM & SFC) — Smart-Modus**  
+4. **Defragmentierung & TRIM** *(neu in v1.14.4)*  
+   - Prüft, ob die **automatische Laufwerksoptimierung** von Windows aktiv ist (Task `ScheduledDefrag`) und ob **TRIM** eingeschaltet ist (`fsutil behavior query DisableDeleteNotify`).
+   - **HDD:** misst die Fragmentierung rein lesend (`defrag /A`) und stuft ein: *unter 15 % = OK*, *ab 15 % = Hinweis*, *ab 30 % = Wartung empfohlen*. Im Reparaturmodus wird ab 15 % **nur bei ausreichend freiem Speicher (≥ 15 %)** automatisch defragmentiert (`defrag /O`).
+   - **SSD/NVMe:** wird **niemals** defragmentiert (schädlich) — stattdessen wird im Reparaturmodus die Optimierung per **TRIM** angestoßen (`defrag /L`).
+5. **Systemdateien (DISM & SFC) — Smart-Modus**  
    - *Standard (Smart-Modus):* Prüft zuerst schnell mit `DISM /CheckHealth` (~1 Sek.) und `SFC /VERIFYONLY` (~30–40 Sek.). Die lange Reparatur (`DISM /RestoreHealth` / `SFC /SCANNOW`) läuft **nur dann automatisch**, wenn tatsächlich ein Fehler gefunden wurde!  
    - *Optional:* Checkbox **„DISM & SFC Tiefenreparatur erzwingen“** (bzw. CLI `-ForceSystemRepair`).  
    (Mit korrekter Dekodierung deutscher Ausgaben von `dism.exe` und `sfc.exe`.)
-5. **Treiber & Geräte**  
+6. **Treiber & Geräte**  
    Prüft alle PnP-Geräte auf Geräte-Manager-Fehlercodes (inkl. verständlicher deutscher Erklärung für Code 1, 3, 10, 12, 14, 18, 19, 22, 24, 28, 31, 32, 37, 39, 43, 45, 48, 52), listet unsignierte sowie ältere echte Dritthersteller-Treiber (>5 Jahre, virtuelle Display-Treiber wie `usbmmidd` werden separat als Info protokolliert), exportiert eine vollständige `Treiber_Dritthersteller_<Datum>.csv` in `Reports/`, führt im Reparaturmodus `pnputil /scan-devices` aus und startet fehlerhafte Geräte neu (`pnputil /restart-device`).  
    *Hinweis:* Bewusst deaktivierte Geräte (Code 22) werden **nicht** eigenmächtig wieder eingeschaltet!
-6. **Hardware, GPU & Gaming-Check** *(neu)*  
+7. **Hardware, GPU & Gaming-Check** *(neu)*  
    - **Grafikkarte(n):** Modell, realer VRAM (auch > 4 GB via Registry), Treiberversion, Datum, Alter (Hinweis ab 6 Monaten mit Empfehlung für *NVIDIA App* / *AMD Adrenalin* / *Intel Driver & Support Assistant*), sowie Live-Temperatur & VRAM-Belegung bei NVIDIA-Karten (`nvidia-smi`).
    - **Mainboard, BIOS/UEFI, TPM 2.0 & Secure Boot:** Hersteller, Modell, BIOS-Version/-Alter, Secure-Boot- und TPM-Status sowie RAM-Konfiguration inkl. Takt (z. B. `2x Riegel, 32 GB DDR5 @ 6000 MT/s`).
    - **Gaming-Runtimes:** Prüft *Visual C++ 2015–2022 (x64 & x86)*, *DirectX*, *.NET Framework 4.8+* und *Gaming Services*.
    - **Autostart-Check:** Listet Registry- & Ordner-Autostart-Einträge auf und warnt bei > 15 Einträgen.
-7. **Temp-Dateien & optionaler Update-Cache-Reset**  
-   Löscht sicher nur temporäre Dateien, die **älter als 24 Stunden** sind (gesperrte Dateien werden übersprungen). Optional lässt sich per Checkbox der Windows-Update-Cache (`SoftwareDistribution` & `catroot2`) als Backup-Umbenennung (`.old_<Datum>`) zurücksetzen, falls Windows Updates hängen.
-8. **Windows- & Treiber-Updates**  
+8. **Temp-Dateien & optionale Bereinigung**  
+   Löscht sicher nur temporäre Dateien, die **älter als 24 Stunden** sind (gesperrte Dateien werden übersprungen). Optional per Checkbox: Windows-Update-Cache zurücksetzen (`SoftwareDistribution` & `catroot2` als Backup-Umbenennung `.old_<Datum>`) und **Erweiterte Systembereinigung** — jetzt wirklich aktiv *(v1.14.4)*: löscht Windows-Fehlerberichte (WER) und bereinigt den Komponentenspeicher (`DISM /Online /Cleanup-Image /StartComponentCleanup`, **ohne** `/ResetBase`, also weiterhin deinstallierbare Updates).
+9. **Registry-Reste (Autostart & Programmliste)** *(neu in v1.14.4)*  
+   Sucht **tote Registry-Einträge** — also Verweise auf Dateien, die es nicht mehr gibt:  
+   - **Autostart:** `Run`/`RunOnce`-Einträge (HKCU & HKLM, inkl. `WOW6432Node`), deren Programmdatei fehlt.  
+   - **Programmliste:** `Uninstall`-Einträge, deren `InstallLocation` (oder `UninstallString`) ins Leere zeigt.  
+   **Sicherheitsregeln:** Im *Diagnose*-Modus wird **nur gelesen**. Gelöscht wird ausschließlich im *Reparaturmodus mit Adminrechten*, **nur** bei Pfaden unter `Program Files`, `ProgramData`, `AppData` — **niemals** in `C:\Windows`, **niemals** bei Windows-Updates/Runtimes, und **immer erst nach `.reg`-Export** nach `Reports\Registry_Backups\`. Jeder Fund landet zusätzlich in `Reports\Registry_Reste_<Datum>.txt`.
+10. **Windows- & Treiber-Updates**  
    Nutzt den nativen Windows Update Agent (`Microsoft.Update.Session` COM-API) direkt — sowohl für **Windows-/Sicherheits-Updates** als auch für **Treiber-Updates**.
-9. **Programme & Apps (WinGet & Store/AppX)**  
+11. **Programme & Apps (WinGet & Store/AppX)**  
    Prüft und aktualisiert über `winget` alle installierten Programme (optional auch mit `--include-unknown`). Prüft zudem AppX-/Store-Pakete auf fehlerhaften Status und registriert defekte Pakete im Reparaturmodus neu.
-10. **Sicherheit & Microsoft Defender**  
+12. **Sicherheit & Microsoft Defender**  
     Prüft Echtzeitschutz und Signaturalter (respektiert Drittanbieter-Virenscanner und greift dann nicht ein). Aktualisiert im Reparaturmodus Signaturen (`Update-MpSignature`) und führt eine Schnellprüfung (`QuickScan`) durch.
-11. **Ereignisprotokoll (7 Tage)**  
+13. **Ereignisprotokoll (7 Tage)**  
     Fasst kritische Ereignisse und Fehler aus den Protokollen *System* und *Application* nach Quelle zusammen.
 
 **Schnellzugriffe im Tab *System & Werkzeuge*:** Geräte-Manager, Windows Update, Optionale Treiber-Updates, Ereignisanzeige, Dienste, Windows-Sicherheit, Systemwiederherstellung, **RAM-Test (`mdsched.exe`)**, **DirectX-Diagnose (`dxdiag.exe`)**, **Systeminfo (`msinfo32.exe`)**, **Autostart (Task-Manager)** und **Microsoft Store Updates**.

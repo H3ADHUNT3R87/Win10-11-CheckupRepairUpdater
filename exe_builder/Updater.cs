@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Installiert automatisch die neueste Win11-CheckupRepair ZIP-Datei im Hauptordner.")]
 [assembly: AssemblyCompany("Win11 Checkup & Repair Suite")]
 [assembly: AssemblyProduct("Win11 Checkup & Repair Updater")]
-[assembly: AssemblyVersion("1.14.3.0")]
-[assembly: AssemblyFileVersion("1.14.3.0")]
+[assembly: AssemblyVersion("1.14.4.0")]
+[assembly: AssemblyFileVersion("1.14.4.0")]
 
 namespace Win11CheckupRepairUpdater
 {
@@ -57,7 +57,7 @@ namespace Win11CheckupRepairUpdater
                     {
                         MessageBox.Show(
                             "Keine Update-ZIP im Hauptordner gefunden!\n\n" +
-                            "Bitte lege die neue Datei (z. B. Win11-CheckupRepair_v1.14.3.zip)\n" +
+                            "Bitte lege die neue Datei (z. B. Win11-CheckupRepair_v1.14.4.zip)\n" +
                             "direkt in diesen Ordner:\n" + baseDir,
                             caption,
                             MessageBoxButtons.OK,

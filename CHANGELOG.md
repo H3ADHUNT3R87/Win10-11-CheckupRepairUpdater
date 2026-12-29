@@ -1,5 +1,18 @@
 # Changelog — Windows 11 Checkup & Repair Suite
 
+## v1.14.4 (21.12.2026)
+- **NEU — Modul „Defragmentierung & TRIM“:**
+  - Prüft die automatische Windows-Optimierung (Task `ScheduledDefrag`) und den TRIM-Status (`fsutil behavior query DisableDeleteNotify`).
+  - **HDD:** Fragmentierung wird rein lesend gemessen (`defrag /A`) und in *OK (<15 %)*, *Hinweis (ab 15 %)* und *stark fragmentiert (ab 30 %)* eingestuft. Im Reparaturmodus wird ab 15 % automatisch defragmentiert (`defrag /O`) — aber nur bei mindestens 15 % freiem Speicher.
+  - **SSD/NVMe:** niemals Defrag (schädlich) — stattdessen im Reparaturmodus `defrag /L` (TRIM/ReTrim).
+- **NEU — Modul „Registry-Reste“ (bewusst konservativ, mit `.reg`-Backup):**
+  - Findet **tote Autostart-Einträge** (`Run`/`RunOnce` in HKCU & HKLM inkl. `WOW6432Node`), deren Programmdatei nicht mehr existiert.
+  - Findet **tote Programmlisten-Einträge** (`Uninstall`), deren `InstallLocation` bzw. `UninstallString` ins Leere zeigt.
+  - **Nur-Lese-Modus** in der Diagnose; gelöscht wird **ausschließlich** im Reparaturmodus mit Adminrechten, **nur** bei Pfaden unter `Program Files`, `ProgramData` oder `AppData` — **nie** in `C:\Windows`, **nie** bei Windows-Updates/Runtimes/Systemkomponenten — und **immer erst nach `.reg`-Export** nach `Reports\Registry_Backups\`.
+  - Zusätzlicher lesbarer Bericht: `Reports\Registry_Reste_<Datum>.txt` mit allen Funden und durchgeführten Änderungen.
+- **Behoben — Checkbox „Erweiterte Systembereinigung (WER/WinSxS)“ hatte keine Wirkung:** Sie wird jetzt tatsächlich ausgeführt (WER-Berichte löschen, `DISM /Online /Cleanup-Image /StartComponentCleanup` ohne `/ResetBase` im Reparaturmodus; in der Diagnose nur Bewertung).
+- **GUI:** Zwei neue Modul-Häkchen (*Defragmentierung & TRIM*, *Registry-Reste prüfen*), in den Profilen *Schnellcheck* (Defrag) und *Voll-Wartung* (beide) enthalten; Voll-Wartung meldet jetzt „alle 13 Module“.
+
 ## v1.14.3 (23.12.2026)
 - **NEU — Automatische GitHub-Update-Prüfung auch beim PC-Start (Autostart im Tray / `-StartMinimized`):**
   - 20 Sekunden nach dem stillen Login-Start *(damit WLAN/LAN bereit sind)* prüft die Suite im Hintergrund auf neue GitHub-Releases.

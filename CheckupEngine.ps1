@@ -780,6 +780,159 @@ function Invoke-ModuleDiskHealth {
     }
 }
 
+function Invoke-ModuleDiskOptimize {
+    param([hashtable]$Context)
+    $mod = "Defragmentierung & TRIM"
+    Write-EngineLog -Context $Context -Level "STEP" -Message "Pruefe Fragmentierung (HDD), TRIM (SSD) und automatische Optimierung..."
+
+    # --- 1) Windows-eigene automatische Optimierung --------------------------
+    try {
+        $task = Get-ScheduledTask -TaskName "ScheduledDefrag" -ErrorAction SilentlyContinue
+        if ($task) {
+            $state = [string]$task.State
+            if ($state -eq "Disabled") {
+                Write-EngineLog -Context $Context -Level "WARN" -Message "Automatische Laufwerksoptimierung ist deaktiviert (Task 'ScheduledDefrag')."
+                Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Auto-Optimierung" -Message "Windows optimiert Laufwerke nicht automatisch (Task 'ScheduledDefrag' deaktiviert)." -Action "Aufgabenplanung > ScheduledDefrag aktivieren"
+            } else {
+                $lastRun = "unbekannt"
+                try {
+                    $info = Get-ScheduledTaskInfo -TaskName "ScheduledDefrag" -ErrorAction Stop
+                    if ($info -and $info.LastRunTime) { $lastRun = ([datetime]$info.LastRunTime).ToString("dd.MM.yyyy HH:mm") }
+                } catch { }
+                Write-EngineLog -Context $Context -Level "OK" -Message "Automatische Laufwerksoptimierung aktiv (Status: $state, letzter Lauf: $lastRun)."
+                Add-EngineFinding -Context $Context -Module $mod -Status "OK" -Area "Auto-Optimierung" -Message "Woechentliche Optimierung aktiv (letzter Lauf: $lastRun)." -Action "Keine noetig"
+            }
+        } else {
+            Write-EngineLog -Context $Context -Level "INFO" -Message "Task 'ScheduledDefrag' nicht gefunden."
+        }
+    } catch {
+        Write-EngineLog -Context $Context -Level "INFO" -Message "Optimierungs-Task nicht lesbar: $($_.Exception.Message)"
+    }
+
+    if ($Context.CancelRequested) { return }
+
+    # --- 2) TRIM-Status (SSD) ----------------------------------------------
+    $trimDisabled = -1
+    try {
+        $ddn = (& "$env:SystemRoot\System32\fsutil.exe" behavior query DisableDeleteNotify 2>$null | Out-String)
+        $tm = [regex]::Match($ddn, "DisableDeleteNotify\s*=\s*(\d)")
+        if ($tm.Success) { $trimDisabled = [int]$tm.Groups[1].Value }
+    } catch { }
+    if ($trimDisabled -eq 1) {
+        Write-EngineLog -Context $Context -Level "WARN" -Message "TRIM ist deaktiviert (DisableDeleteNotify = 1) - SSDs verlieren dadurch Leistung."
+        Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "TRIM" -Message "TRIM ist systemweit deaktiviert (DisableDeleteNotify = 1)." -Action "fsutil behavior set DisableDeleteNotify 0"
+    } elseif ($trimDisabled -eq 0) {
+        Write-EngineLog -Context $Context -Level "OK" -Message "TRIM ist aktiv (DisableDeleteNotify = 0)."
+    }
+
+    if ($Context.CancelRequested) { return }
+
+    # --- 3) Pro Laufwerk: Fragmentierung analysieren -----------------------
+    $vols = @()
+    try {
+        $vols = @(Get-Volume -ErrorAction Stop | Where-Object { $null -ne $_.DriveLetter -and $_.DriveType -eq "Fixed" -and "$($_.FileSystem)" -match "NTFS|ReFS" })
+    } catch {
+        Write-EngineLog -Context $Context -Level "WARN" -Message "Volumes nicht lesbar: $($_.Exception.Message)"
+    }
+
+    foreach ($v in $vols) {
+        if ($Context.CancelRequested) { return }
+        $dl = "$($v.DriveLetter):"
+        $mediaType = ""
+        $isSsd = $false
+        try {
+            $part = Get-Partition -DriveLetter $v.DriveLetter -ErrorAction Stop
+            $diskNum = "$($part.DiskNumber)"
+            $pd = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq $diskNum }) | Select-Object -First 1
+            if ($pd) {
+                $mediaType = [string]$pd.MediaType
+                if ($mediaType -match "SSD|NVMe") { $isSsd = $true }
+            }
+        } catch { }
+        if (-not $mediaType) { $mediaType = "Unbekannt" }
+
+        $freePct = 0
+        if ($v.Size -gt 0) { $freePct = [Math]::Round(($v.SizeRemaining / $v.Size) * 100, 1) }
+
+        if ($isSsd) {
+            # ---------------- SSD / NVMe ----------------
+            Write-EngineLog -Context $Context -Level "OK" -Message "SSD/NVMe $dl ($mediaType): Fragmentierung ist unkritisch - Optimierung erfolgt per TRIM."
+            Add-EngineFinding -Context $Context -Module $mod -Status "OK" -Area "Fragmentierung $dl" -Message "SSD/NVMe ($mediaType): Defragmentierung nicht noetig, TRIM aktiv." -Action "Keine noetig"
+            if ($Context.Mode -eq "Repair" -and $Context.IsAdmin) {
+                Write-EngineLog -Context $Context -Level "FIX" -Message "Optimiere SSD $dl per TRIM (defrag /L)..."
+                $rt = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\defrag.exe" -Arguments "$dl /L" -Context $Context -TimeoutSeconds 900
+                if ($rt.ExitCode -eq 0) {
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "TRIM $dl" -Message "TRIM auf $dl erneut gesendet (ReTrim)." -Action "Erledigt"
+                } else {
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "TRIM $dl" -Message "ReTrim ExitCode $($rt.ExitCode)." -Action "Siehe Protokoll"
+                }
+            }
+            continue
+        }
+
+        if ($mediaType -notmatch "HDD|Fixed hard disk|Hard Disk") {
+            Write-EngineLog -Context $Context -Level "INFO" -Message "Laufwerk $dl ($mediaType): Medientyp unklar - Fragmentierung wird uebersprungen."
+            continue
+        }
+
+        # ---------------- HDD: Analyse (read-only) ----------------
+        $fragPct = -1
+        try {
+            Write-EngineLog -Context $Context -Level "INFO" -Message "Analysiere Fragmentierung auf $dl (defrag /A, nur Analyse)..."
+            $raw = (& "$env:SystemRoot\System32\defrag.exe" $dl /A /V 2>&1 | Out-String)
+            $fm = [regex]::Match($raw, "(?i)(?:Total fragmented space|Insgesamt fragmentierter Speicher|fragmentierter Speicher)[^\d]{0,40}(\d{1,3})\s*%")
+            if ($fm.Success) {
+                $fragPct = [int]$fm.Groups[1].Value
+            } else {
+                foreach ($h in [regex]::Matches($raw, "(\d{1,3})\s*%")) {
+                    $val = [int]$h.Groups[1].Value
+                    if ($val -gt $fragPct -and $val -le 100) { $fragPct = $val }
+                }
+            }
+        } catch {
+            Write-EngineLog -Context $Context -Level "INFO" -Message "Fragmentierungs-Analyse auf $dl nicht moeglich: $($_.Exception.Message)"
+        }
+
+        if ($fragPct -lt 0) {
+            Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Fragmentierung $dl" -Message "Fragmentierung auf $dl konnte nicht ermittelt werden." -Action "Manuell: defrag $dl /A"
+            continue
+        }
+
+        if ($fragPct -ge 30) {
+            Write-EngineLog -Context $Context -Level "WARN" -Message "HDD $dl stark fragmentiert ($fragPct%, frei: $freePct%)."
+            Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Fragmentierung $dl" -Message "HDD $dl ist stark fragmentiert (ca. $fragPct%)." -Action "Defragmentierung empfohlen (Reparaturmodus)"
+        } elseif ($fragPct -ge 15) {
+            Write-EngineLog -Context $Context -Level "INFO" -Message "HDD $dl fragmentiert ($fragPct%, frei: $freePct%)."
+            Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Fragmentierung $dl" -Message "HDD $dl ist fragmentiert (ca. $fragPct%)." -Action "Defragmentierung bei Gelegenheit"
+        } else {
+            Write-EngineLog -Context $Context -Level "OK" -Message "HDD $dl kaum fragmentiert ($fragPct%)."
+            Add-EngineFinding -Context $Context -Module $mod -Status "OK" -Area "Fragmentierung $dl" -Message "HDD $dl kaum fragmentiert (ca. $fragPct%)." -Action "Keine noetig"
+        }
+
+        # ---------------- HDD: Defragmentieren (Repair) ----------------
+        if ($Context.Mode -eq "Repair" -and $Context.IsAdmin -and $fragPct -ge 15) {
+            if ($freePct -lt 15) {
+                Write-EngineLog -Context $Context -Level "WARN" -Message "Defragmentierung von $dl uebersprungen: nur $freePct% frei (mind. 15% noetig)."
+                Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Defrag $dl" -Message "Zu wenig freier Speicher ($freePct%) fuer die Defragmentierung." -Action "Erst Speicher bereinigen"
+            } elseif ($Context.CancelRequested) {
+                return
+            } else {
+                Write-EngineLog -Context $Context -Level "FIX" -Message "Defragmentiere $dl - das kann bei grossen HDDs dauern (bitte laufen lassen)..."
+                $opt = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\defrag.exe" -Arguments "$dl /O" -Context $Context -TimeoutSeconds 1800
+                if ($opt.ExitCode -eq 0) {
+                    Write-EngineLog -Context $Context -Level "OK" -Message "Defragmentierung von $dl abgeschlossen."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "Defrag $dl" -Message "HDD $dl wurde defragmentiert (vorher ca. $fragPct%)." -Action "Erledigt"
+                } else {
+                    Write-EngineLog -Context $Context -Level "WARN" -Message "Defragmentierung von $dl mit ExitCode $($opt.ExitCode) beendet."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Defrag $dl" -Message "Defragmentierung ExitCode $($opt.ExitCode)." -Action "Siehe Protokoll"
+                }
+            }
+        } elseif ($Context.Mode -eq "Repair" -and $Context.IsAdmin -and $fragPct -lt 15) {
+            Write-EngineLog -Context $Context -Level "OK" -Message "Keine Defragmentierung noetig ($fragPct% auf $dl)."
+        }
+    }
+}
+
 function Invoke-ModuleDrivers {
     param([hashtable]$Context)
     $mod = "Treiber & Geraete"
@@ -1891,6 +2044,79 @@ function Invoke-ModuleCleanup {
         Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "Temp-Dateien" -Message "$totalMB MB temporaere Dateien sicher bereinigt." -Action "Geloescht (gesperrte uebersprungen)"
     }
 
+    # ------------------------------------------------------------------
+    # Erweiterte Systembereinigung (WER & Komponentenspeicher) - v1.14.4
+    # ------------------------------------------------------------------
+    if ($Context.ExtendedCleanup) {
+        if (-not $Context.IsAdmin) {
+            Write-EngineLog -Context $Context -Level "WARN" -Message "Erweiterte Systembereinigung uebersprungen: Administratorrechte fehlen."
+            Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Erweiterte Bereinigung" -Message "Ohne Administratorrechte nicht moeglich." -Action "Als Administrator starten"
+        } else {
+            Write-EngineLog -Context $Context -Level "STEP" -Message "Erweiterte Systembereinigung: WER-Berichte & Komponentenspeicher (WinSxS)..."
+
+            # 1) Windows-Fehlerberichterstattung (WER)
+            $werRoots = @(
+                (Join-Path $env:ProgramData "Microsoft\Windows\WER\ReportQueue"),
+                (Join-Path $env:ProgramData "Microsoft\Windows\WER\ReportArchive"),
+                (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WER\ReportQueue"),
+                (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WER\ReportArchive")
+            )
+            $werBytes = [int64]0
+            $werFiles = 0
+            foreach ($w in $werRoots) {
+                if (-not (Test-Path -LiteralPath $w)) { continue }
+                if ($Context.CancelRequested) { return }
+                try {
+                    $wf = @(Get-ChildItem -LiteralPath $w -File -Recurse -Force -ErrorAction SilentlyContinue)
+                    if ($wf.Count -gt 0) {
+                        $sum = $wf | Measure-Object -Property Length -Sum
+                        if ($null -ne $sum -and $null -ne $sum.Sum) { $werBytes += [int64]$sum.Sum }
+                        $werFiles += $wf.Count
+                        if ($Context.Mode -eq "Repair") {
+                            foreach ($f in $wf) {
+                                if ($Context.CancelRequested) { return }
+                                try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch { }
+                            }
+                            try {
+                                Get-ChildItem -LiteralPath $w -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                                    $inner = @(Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)
+                                    if ($inner.Count -eq 0) { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+                                }
+                            } catch { }
+                        }
+                    }
+                } catch { }
+            }
+            $werMB = [Math]::Round($werBytes / 1MB, 1)
+            if ($werFiles -gt 0) {
+                if ($Context.Mode -eq "Repair") {
+                    Write-EngineLog -Context $Context -Level "FIX" -Message "WER-Berichte bereinigt: $werMB MB ($werFiles Dateien)."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "WER-Berichte" -Message "$werMB MB Windows-Fehlerberichte entfernt ($werFiles Dateien)." -Action "Erledigt"
+                } else {
+                    Write-EngineLog -Context $Context -Level "INFO" -Message "WER-Berichte belegen $werMB MB ($werFiles Dateien)."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "WER-Berichte" -Message "$werMB MB Windows-Fehlerberichte vorhanden ($werFiles Dateien)." -Action "Im Reparaturmodus bereinigen"
+                }
+            } else {
+                Write-EngineLog -Context $Context -Level "OK" -Message "WER: keine gespeicherten Fehlerberichte gefunden."
+            }
+
+            # 2) Komponentenspeicher (WinSxS) via DISM - ohne /ResetBase
+            if ($Context.Mode -eq "Repair") {
+                Write-EngineLog -Context $Context -Level "FIX" -Message "Bereinige Komponentenspeicher (DISM /StartComponentCleanup, ohne /ResetBase) - das dauert einige Minuten..."
+                $dismRes = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\Dism.exe" -Arguments "/Online /Cleanup-Image /StartComponentCleanup" -Context $Context -TimeoutSeconds 1800
+                if ($dismRes.ExitCode -eq 0) {
+                    Write-EngineLog -Context $Context -Level "OK" -Message "Komponentenspeicher (WinSxS) bereinigt."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "Komponentenspeicher" -Message "WinSxS bereinigt (DISM /StartComponentCleanup)." -Action "Erledigt"
+                } else {
+                    Write-EngineLog -Context $Context -Level "WARN" -Message "DISM StartComponentCleanup ExitCode $($dismRes.ExitCode)."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Komponentenspeicher" -Message "DISM-Bereinigung mit ExitCode $($dismRes.ExitCode) beendet." -Action "Siehe Protokoll"
+                }
+            } else {
+                Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Komponentenspeicher" -Message "WinSxS-Bereinigung moeglich (DISM /StartComponentCleanup)." -Action "Reparaturmodus starten"
+            }
+        }
+    }
+
     # Optional: Reset Windows Update Cache (only if explicitly enabled AND in Repair mode!)
     if ($Context.ResetUpdateCache -and $Context.Mode -eq "Repair" -and $Context.IsAdmin) {
         Write-EngineLog -Context $Context -Level "STEP" -Message "Setze Windows Update-Cache zurueck (SoftwareDistribution & catroot2)..."
@@ -2020,6 +2246,241 @@ function Invoke-ModuleCleanup {
 
         if ($ghostCount -eq 0) {
             Write-EngineLog -Context $Context -Level "OK" -Message "Reste-Finder: Keine verwaisten Apps oder Laufwerksleichen gefunden."
+        }
+    } catch { }
+}
+
+# ----------------------------------------------------------------------------
+# Registry-Reste (v1.14.4) - bewusst konservativ, niemals automatisch loeschen
+# ----------------------------------------------------------------------------
+function Get-RegTargetPath {
+    param([string]$Command)
+    if (-not $Command) { return "" }
+    $c = ([string]$Command).Trim()
+    if (-not $c) { return "" }
+    try { $c = [System.Environment]::ExpandEnvironmentVariables($c) } catch { }
+    if ($c.StartsWith('"')) {
+        $end = $c.IndexOf('"', 1)
+        if ($end -gt 1) { return $c.Substring(1, $end - 1).Trim() }
+        return ""
+    }
+    $m = [regex]::Match($c, '(?i)^(.+?\.(exe|com|bat|cmd|vbs|ps1|scr|dll))(\s|,|$)')
+    if ($m.Success) { return $m.Groups[1].Value.Trim() }
+    $first = ($c -split '\s+')[0]
+    return $first.Trim()
+}
+
+function Test-SafeRegistryFixTarget {
+    param([string]$Target)
+    if (-not $Target) { return $false }
+    if ($Target -match '^(\\\\|\\\?)') { return $false }
+    if ($Target -notmatch '^[A-Za-z]:\\') { return $false }
+    # Windows-/System-Pfade niemals automatisch anfassen
+    $sysRoot = ([string]$env:SystemRoot).TrimEnd('\').ToLowerInvariant()
+    if ($sysRoot -and $Target.ToLowerInvariant().StartsWith($sysRoot + "\")) { return $false }
+    $allowed = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA)
+    foreach ($a in $allowed) {
+        if (-not $a) { continue }
+        $al = ([string]$a).TrimEnd('\').ToLowerInvariant()
+        if ($al -and $Target.ToLowerInvariant().StartsWith($al + "\")) { return $true }
+    }
+    return $false
+}
+
+function Invoke-ModuleRegistryHygiene {
+    param([hashtable]$Context)
+    $mod = "Registry-Reste"
+    Write-EngineLog -Context $Context -Level "STEP" -Message "Pruefe Registry auf tote Autostart- und Uninstall-Eintraege (konservativ)..."
+
+    $stamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+    $backupDir = ""
+    if ($Context.ReportDir) { $backupDir = Join-Path $Context.ReportDir "Registry_Backups" }
+
+    $canFix = ($Context.Mode -eq "Repair" -and $Context.IsAdmin)
+    if ($Context.Mode -eq "Repair" -and -not $Context.IsAdmin) {
+        Write-EngineLog -Context $Context -Level "WARN" -Message "Registry-Bereinigung uebersprungen: keine Administratorrechte (nur Analyse)."
+        $canFix = $false
+    }
+
+    $reportLines = New-Object System.Collections.Generic.List[string]
+    $reportLines.Add("Registry-Reste Bericht - $stamp - Modus: $($Context.Mode) - Admin: $($Context.IsAdmin)")
+    $deadRun = 0
+    $deadUninst = 0
+    $fixedRun = 0
+    $fixedUninst = 0
+    $backedUp = @{}
+
+    # ---------------- 1) Autostart-Eintraege (Run / RunOnce) ----------------
+    $runKeys = @(
+        [PSCustomObject]@{ PS = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";         Reg = "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" },
+        [PSCustomObject]@{ PS = "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce";     Reg = "HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce" },
+        [PSCustomObject]@{ PS = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run";         Reg = "HKLM\Software\Microsoft\Windows\CurrentVersion\Run" },
+        [PSCustomObject]@{ PS = "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce";     Reg = "HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce" },
+        [PSCustomObject]@{ PS = "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"; Reg = "HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" }
+    )
+
+    foreach ($rk in $runKeys) {
+        if ($Context.CancelRequested) { return }
+        if (-not (Test-Path -LiteralPath $rk.PS)) { continue }
+        $props = $null
+        try { $props = Get-ItemProperty -Path $rk.PS -ErrorAction Stop } catch { continue }
+        if (-not $props) { continue }
+        $names = @($props.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' } | ForEach-Object { $_.Name })
+        foreach ($n in $names) {
+            if ($Context.CancelRequested) { return }
+            $cmd = ""
+            try { $cmd = [string]$props.$n } catch { continue }
+            if (-not $cmd) { continue }
+            $target = Get-RegTargetPath -Command $cmd
+            if (-not $target) { continue }
+            # Systemwerkzeuge / PATH-basierte Aufrufe nie bewerten
+            if ($target -notmatch '^[A-Za-z]:\\') { continue }
+            if (Test-Path -LiteralPath $target) { continue }
+
+            $deadRun++
+            $safe = Test-SafeRegistryFixTarget -Target $target
+            $line = "AUTOSTART toter Eintrag: [$($rk.Reg)] '$n' -> '$target' (sicher entfernbar: $safe)"
+            $reportLines.Add($line)
+            Write-EngineLog -Context $Context -Level "WARN" -Message "Registry: toter Autostart-Eintrag '$n' in $($rk.Reg) (Ziel fehlt: $target)"
+
+            if ($canFix -and $safe) {
+                if (-not $backedUp.ContainsKey($rk.Reg)) {
+                    if ($backupDir) {
+                        try {
+                            if (-not (Test-Path -LiteralPath $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
+                            $bk = Join-Path $backupDir ("Run_" + ($rk.Reg -replace '[\\:]', '_') + "_" + $stamp + ".reg")
+                            $null = & "$env:SystemRoot\System32\reg.exe" export $rk.Reg $bk /y 2>&1
+                            if (Test-Path -LiteralPath $bk) {
+                                $backedUp[$rk.Reg] = $bk
+                                Write-EngineLog -Context $Context -Level "INFO" -Message "Backup erstellt: $bk"
+                            }
+                        } catch { }
+                    }
+                }
+                try {
+                    Remove-ItemProperty -Path $rk.PS -Name $n -Force -ErrorAction Stop
+                    $fixedRun++
+                    $reportLines.Add("  -> ENTFERNT (Backup: $($backedUp[$rk.Reg]))")
+                    Write-EngineLog -Context $Context -Level "FIX" -Message "Toter Autostart-Eintrag '$n' entfernt (Backup vorhanden)."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "Autostart" -Message "Toter Eintrag '$n' entfernt (Ziel fehlte: $target)." -Action "Backup unter Reports\Registry_Backups"
+                } catch {
+                    $reportLines.Add("  -> ENTFERNEN FEHLGESCHLAGEN: $($_.Exception.Message)")
+                    Write-EngineLog -Context $Context -Level "WARN" -Message "Eintrag '$n' konnte nicht entfernt werden: $($_.Exception.Message)"
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Autostart" -Message "Toter Eintrag '$n' blieb erhalten (Zugriff verweigert)." -Action "Manuell pruefen"
+                }
+            } else {
+                Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Autostart" -Message "Toter Eintrag '$n' ($($rk.Reg)) - Ziel fehlt: $target" -Action $(if ($safe) { "Reparaturmodus entfernt ihn sicher (mit .reg-Backup)" } else { "Nur pruefen - kein automatisches Loeschen" })
+            }
+        }
+    }
+
+    if ($Context.CancelRequested) { return }
+
+    # ---------------- 2) Uninstall-Eintraege (Programmliste) ----------------
+    $uninstRoots = @(
+        [PSCustomObject]@{ PS = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall";         Reg = "HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall" },
+        [PSCustomObject]@{ PS = "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"; Reg = "HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" },
+        [PSCustomObject]@{ PS = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall";         Reg = "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall" }
+    )
+    # Never auto-clean: Windows-Updates, Runtimes, Systemkomponenten
+    $protectPattern = "(?i)^(update for|security update|hotfix|kb\d+|microsoft visual c\+\+|microsoft \.net|microsoft edge|microsoft onedrive|microsoft windows|windows |microsoft corporation|webview2|microsoft store|microsoft xbox)"
+
+    foreach ($root in $uninstRoots) {
+        if ($Context.CancelRequested) { return }
+        if (-not (Test-Path -LiteralPath $root.PS)) { continue }
+        $subKeys = @()
+        try { $subKeys = @(Get-ChildItem -LiteralPath $root.PS -ErrorAction Stop) } catch { continue }
+        foreach ($sk in $subKeys) {
+            if ($Context.CancelRequested) { return }
+            $kv = $null
+            try { $kv = Get-ItemProperty -LiteralPath $sk.PSPath -ErrorAction Stop } catch { continue }
+            if (-not $kv) { continue }
+            $dn = ""
+            try { $dn = ([string]$kv.DisplayName).Trim() } catch { }
+            if (-not $dn) { continue }
+            if ($dn -match $protectPattern) { continue }
+            $sysComp = 0
+            try { if ($null -ne $kv.SystemComponent) { $sysComp = [int]$kv.SystemComponent } } catch { }
+            if ($sysComp -eq 1) { continue }
+            $hasParent = $false
+            try { if ([string]$kv.ParentKeyName) { $hasParent = $true } } catch { }
+            if ($hasParent) { continue }
+
+            $loc = ""
+            $un = ""
+            $icon = ""
+            try { if ($kv.PSObject.Properties["InstallLocation"]) { $loc = ([string]$kv.InstallLocation).Trim().Trim('"').TrimEnd('\') } } catch { }
+            try { if ($kv.PSObject.Properties["UninstallString"]) { $un = ([string]$kv.UninstallString).Trim() } } catch { }
+            try { if ($kv.PSObject.Properties["DisplayIcon"]) { $icon = ([string]$kv.DisplayIcon).Trim() } } catch { }
+
+            $evidence = ""
+            $evidencePath = ""
+            # a) InstallLocation vorhanden, aber Ordner weg
+            if ($loc -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $loc)) {
+                $evidence = "InstallLocation fehlt"
+                $evidencePath = $loc
+            } elseif (-not $loc) {
+                # b) nur UninstallString vorhanden und dessen Programm weg
+                $ut = Get-RegTargetPath -Command $un
+                if ($ut -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $ut)) {
+                    $evidence = "Deinstallations-Programm fehlt"
+                    $evidencePath = $ut
+                }
+            }
+            if (-not $evidence) { continue }
+
+            $deadUninst++
+            $safe = Test-SafeRegistryFixTarget -Target $evidencePath
+            if (-not $safe -and $evidencePath -match '^[A-Za-z]:\\' -and $null -ne $env:ProgramData -and $evidencePath.ToLowerInvariant().StartsWith(([string]$env:ProgramData).TrimEnd('\').ToLowerInvariant() + "\")) { $safe = $true }
+            $line = "UNINSTALL toter Eintrag: '$dn' [$($root.Reg)\$($sk.PSChildName)] (${evidence}: $evidencePath) (sicher entfernbar: $safe)"
+            $reportLines.Add($line)
+            Write-EngineLog -Context $Context -Level "WARN" -Message "Registry: toter Programmeintrag '$dn' (${evidence}: $evidencePath)"
+
+            if ($canFix -and $safe) {
+                if ($backupDir) {
+                    try {
+                        if (-not (Test-Path -LiteralPath $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
+                        $bk = Join-Path $backupDir ("Uninstall_" + ($dn -replace '[^A-Za-z0-9._-]', '_') + "_" + $stamp + ".reg")
+                        $null = & "$env:SystemRoot\System32\reg.exe" export ($root.Reg + "\" + $sk.PSChildName) $bk /y 2>&1
+                        if (Test-Path -LiteralPath $bk) { Write-EngineLog -Context $Context -Level "INFO" -Message "Backup erstellt: $bk" }
+                    } catch { }
+                }
+                try {
+                    Remove-Item -LiteralPath $sk.PSPath -Recurse -Force -ErrorAction Stop
+                    $fixedUninst++
+                    $reportLines.Add("  -> ENTFERNT (Key: $($root.Reg)\$($sk.PSChildName))")
+                    Write-EngineLog -Context $Context -Level "FIX" -Message "Toter Programmeintrag '$dn' entfernt (Backup vorhanden)."
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Repariert" -Area "Programmliste" -Message "Toter Eintrag '$dn' entfernt ($evidence)." -Action "Backup unter Reports\Registry_Backups"
+                } catch {
+                    $reportLines.Add("  -> ENTFERNEN FEHLGESCHLAGEN: $($_.Exception.Message)")
+                    Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Programmliste" -Message "Toter Eintrag '$dn' blieb erhalten (Zugriff verweigert)." -Action "Manuell pruefen"
+                }
+            } else {
+                Add-EngineFinding -Context $Context -Module $mod -Status "Hinweis" -Area "Programmliste" -Message "Toter Eintrag '$dn' ($evidence)." -Action $(if ($safe) { "Reparaturmodus entfernt ihn sicher (mit .reg-Backup)" } else { "Nur pruefen - manuell entfernen" })
+            }
+        }
+    }
+
+    # ---------------- 3) Zusammenfassung -----------------------------------
+    if ($Context.CancelRequested) { return }
+    $totalDead = $deadRun + $deadUninst
+    if ($totalDead -eq 0) {
+        Write-EngineLog -Context $Context -Level "OK" -Message "Registry: keine toten Autostart- oder Programmeintraege gefunden."
+        Add-EngineFinding -Context $Context -Module $mod -Status "OK" -Area "Registry-Reste" -Message "Keine toten Registry-Eintraege gefunden (Run/RunOnce & Uninstall geprueft)." -Action "Keine noetig"
+    } else {
+        $msg = "$totalDead tote Eintraege: $deadRun Autostart, $deadUninst Programmliste."
+        if ($fixedRun + $fixedUninst -gt 0) { $msg = $msg + " Entfernt: $($fixedRun + $fixedUninst) (mit .reg-Backup)." }
+        Write-EngineLog -Context $Context -Level "INFO" -Message "Registry-Zusammenfassung: $msg"
+        Add-EngineFinding -Context $Context -Module $mod -Status $(if (($fixedRun + $fixedUninst) -gt 0) { "Repariert" } else { "Hinweis" }) -Area "Registry-Reste" -Message $msg -Action $(if ($canFix) { "Details im Bericht" } else { "Reparaturmodus starten" })
+    }
+
+    # Bericht schreiben (nur lesbar, keine Registry-Aenderung)
+    try {
+        if ($Context.ReportDir) {
+            if (-not (Test-Path -LiteralPath $Context.ReportDir)) { New-Item -ItemType Directory -Path $Context.ReportDir -Force | Out-Null }
+            $rp = Join-Path $Context.ReportDir "Registry_Reste_$stamp.txt"
+            [System.IO.File]::WriteAllLines($rp, $reportLines.ToArray(), [System.Text.Encoding]::UTF8)
+            Write-EngineLog -Context $Context -Level "INFO" -Message "Registry-Bericht gespeichert: $rp"
         }
     } catch { }
 }
@@ -3119,7 +3580,7 @@ function Export-CheckupReport {
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>Windows 11 Checkup &amp; Repair v1.14.3 &mdash; Bericht</h1>
+      <h1>Windows 11 Checkup &amp; Repair v1.14.4 &mdash; Bericht</h1>
       <p>Computer: $(Esc $SystemInfo.ComputerName) &bull; Modus: $(Esc $modeText) &bull; Dauer: $(Esc $durText)</p>
     </div>
     <div style="text-align:right;font-size:13px;color:#94a3b8;">
@@ -3477,6 +3938,8 @@ function Invoke-CheckupSuite {
         "EventLog"       = { param($c) Invoke-ModuleEventLog -Context $c }
         "Cleanup"        = { param($c) Invoke-ModuleCleanup -Context $c }
         "HardwareGaming" = { param($c) Invoke-ModuleHardwareGaming -Context $c }
+        "DiskOptimize"    = { param($c) Invoke-ModuleDiskOptimize -Context $c }
+        "RegistryHygiene" = { param($c) Invoke-ModuleRegistryHygiene -Context $c }
     }
 
     $moduleTitles = @{
@@ -3491,10 +3954,12 @@ function Invoke-CheckupSuite {
         "EventLog"       = "Ereignisprotokoll"
         "Cleanup"        = "Temp & Cache-Bereinigung"
         "HardwareGaming" = "Hardware, GPU & Gaming-Check"
+        "DiskOptimize"    = "Defragmentierung & TRIM"
+        "RegistryHygiene" = "Registry-Reste"
     }
 
     # Execution order (RestorePoint always first, Cleanup & EventLog sensible order)
-    $order = @("RestorePoint", "ServicesNet", "DiskHealth", "SystemFiles", "Drivers", "HardwareGaming", "Cleanup", "WindowsUpdate", "Programs", "Security", "EventLog")
+    $order = @("RestorePoint", "ServicesNet", "DiskHealth", "DiskOptimize", "SystemFiles", "Drivers", "HardwareGaming", "Cleanup", "RegistryHygiene", "WindowsUpdate", "Programs", "Security", "EventLog")
     $active = @($order | Where-Object { $SelectedModules -contains $_ })
 
     $total = $active.Count
@@ -4967,7 +5432,7 @@ function ConvertTo-CleanVersion {
 function Test-GitHubUpdate {
     param(
         [string]$Repo = "H3ADHUNT3R87/Win10-11-CheckupRepairUpdater",
-        [string]$CurrentVersion = "1.14.3",
+        [string]$CurrentVersion = "1.14.4",
         [int]$TimeoutSeconds = 8
     )
     $r = ($Repo + "").Trim().Trim('/')

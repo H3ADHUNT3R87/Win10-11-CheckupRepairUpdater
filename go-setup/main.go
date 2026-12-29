@@ -28,7 +28,7 @@ const (
 	latestAPIURL   = "https://api.github.com/repos/" + repoSlug + "/releases/latest"
 	fallbackZipURL = "https://github.com/" + repoSlug + "/releases/latest/download/Win11-CheckupRepair_latest.zip"
 	appTitle       = "Win11 Checkup & Repair — Setup & Updater"
-	appVersion     = "1.14.3"
+	appVersion     = "1.14.4"
 )
 
 var (
